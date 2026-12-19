@@ -147,6 +147,27 @@ def app(environ, start_response):
     if method == "OPTIONS":
         start_response("204 No Content", [("Access-Control-Allow-Origin", "*"), ("Access-Control-Allow-Methods", "GET, POST, OPTIONS"), ("Access-Control-Allow-Headers", "Content-Type")])
         return [b""]
+    if path == "/proxy":
+        try:
+            u = (qs.get("u") or [""])[0]
+            a = int((qs.get("a") or ["0"])[0])
+            b = int((qs.get("b") or [str(a + 262143)])[0])
+            cookie = cookie_header(os.environ.get("COOKIE_JSON", ""))
+            if not u.startswith("http"):
+                start_response("400 Bad Request", [("Content-Type", "text/plain"), ("Access-Control-Allow-Origin", "*")])
+                return [b"bad url"]
+            req = urllib.request.Request(u, headers={"User-Agent": UA, "Cookie": cookie, "Referer": "https://dm.terabox.app/", "Range": f"bytes={a}-{b}", "Accept-Encoding": "identity"})
+            with urllib.request.urlopen(req, timeout=40) as resp:
+                data = resp.read(4600000)
+                code = resp.status
+                cr = resp.headers.get("Content-Range") or f"bytes {a}-{a + len(data) - 1}/*"
+                ct = resp.headers.get("Content-Type") or "video/mp4"
+            start_response(f"{code} OK", [("Content-Type", ct), ("Content-Range", cr), ("Content-Length", str(len(data))), ("Accept-Ranges", "bytes"), ("Access-Control-Allow-Origin", "*"), ("Cache-Control", "no-store")])
+            return [data]
+        except Exception as exc:
+            msg = f"proxy error: {type(exc).__name__}: {str(exc)[:140]}".encode()
+            start_response("502 Bad Gateway", [("Content-Type", "text/plain"), ("Access-Control-Allow-Origin", "*")])
+            return [msg]
     if path == "/health":
         return respond(200, {"status": "healthy"})
     if path in ("/", "/api"):
